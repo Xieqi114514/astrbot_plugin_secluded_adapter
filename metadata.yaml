@@ -3,4 +3,4 @@ display_name: Secluded适配器
 desc: Secluded 平台适配器，通过 WebSocket 协议连接 Secluded，启用后在机器人页面添加适配器，最下面添加即可
 version: v1.0.1
 author: 屑七
-repo: 暂无
+repo: https://github.com/Xieqi114514/astrbot_plugin_secluded_adapter
