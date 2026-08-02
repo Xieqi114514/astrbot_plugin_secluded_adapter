@@ -45,7 +45,10 @@ class SecludedMessageEvent(AstrMessageEvent):
             elif isinstance(comp, Video):
                 data.append({"Video": comp.file or comp.url})
             elif isinstance(comp, At):
-                data.append({"Text": f"@{comp.qq}"})
+                if comp.qq == "all":
+                    data.append({"AtAll": "AtAll"})
+                else:
+                    data.append({"AtUin": comp.qq, "AtName": comp.name or ""})
             else:
                 logger.debug(f"[Secluded] 未支持的组件类型: {type(comp)}")
 

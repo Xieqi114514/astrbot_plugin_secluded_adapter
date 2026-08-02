@@ -69,34 +69,44 @@ class SecludedPlatformAdapter(Platform):
         msg_data = data.get("data", [])
         if not msg_data:
             return None
-        meta = msg_data[0]
+        # 协议要求：不能依赖固定数组下标，需遍历判断 tag 来定位元数据
+        meta = None
+        for item in msg_data:
+            if isinstance(item, dict) and ("Group" in item or "Friend" in item):
+                meta = item
+                break
+        if not meta:
+            logger.debug(f"[Secluded] 未知消息类型: {msg_data}")
+            return None
         if "Group" in meta:
             msg_type = MessageType.GROUP_MESSAGE
             group_id = meta.get("GroupId", "")
             session_id = group_id
-        elif "Friend" in meta:
+        else:
             msg_type = MessageType.FRIEND_MESSAGE
             group_id = None
             session_id = meta.get("Uin", "")
-        else:
-            logger.debug(f"[Secluded] 未知消息类型: {meta}")
-            return None
 
         message_chain = []
         message_str = ""
-        for item in msg_data[1:]:
+        video_suffixes = (".mp4", ".mov", ".avi", ".mkv", ".flv", ".wmv", ".webm")
+        for item in msg_data:
+            if not isinstance(item, dict) or item is meta:
+                continue
             if "Text" in item:
                 text = item["Text"]
                 message_chain.append(Plain(text=text))
                 message_str += text
             elif "Img" in item:
-                message_chain.append(Image(file=item["Img"], url=item["Img"]))
+                # 协议中视频消息也使用 Img 标签，通过文件后缀区分
+                if str(item["Img"]).lower().endswith(video_suffixes):
+                    message_chain.append(Video(file=item["Img"], url=item.get("Url", item["Img"])))
+                else:
+                    message_chain.append(Image(file=item["Img"], url=item.get("Url", item["Img"])))
             elif "Ptt" in item:
-                message_chain.append(Record(file=item["Ptt"], url=item["Ptt"]))
-            elif "Video" in item:
-                message_chain.append(Video(file=item["Video"], url=item["Video"]))
+                message_chain.append(Record(file=item["Ptt"], url=item.get("Url", item["Ptt"])))
             elif "AtUin" in item:
-                message_chain.append(At(qq=item["AtUin"]))
+                message_chain.append(At(qq=item["AtUin"], name=item.get("AtName", "")))
                 message_str += f"@{item.get('AtName', item['AtUin'])}"
 
         abm = AstrBotMessage()
@@ -134,12 +144,10 @@ class SecludedPlatformAdapter(Platform):
         if not self.websocket:
             logger.error("[Secluded] WebSocket 未连接")
             return
-        if session.group_id:
-            target = {"Group": "Group", "GroupId": session.group_id}
-        elif session.friend_id:
-            target = {"Friend": "Friend", "Uin": session.friend_id}
-        else:
+        if session.message_type == MessageType.GROUP_MESSAGE:
             target = {"Group": "Group", "GroupId": session.session_id}
+        else:
+            target = {"Friend": "Friend", "Uin": session.session_id}
         seq = self._next_seq()
         data = [{"Account": self.account, **target}]
         for comp in message_chain:
@@ -152,7 +160,10 @@ class SecludedPlatformAdapter(Platform):
             elif isinstance(comp, Video):
                 data.append({"Video": comp.file or comp.url})
             elif isinstance(comp, At):
-                data.append({"Text": f"@{comp.qq}"})
+                if comp.qq == "all":
+                    data.append({"AtAll": "AtAll"})
+                else:
+                    data.append({"AtUin": comp.qq, "AtName": comp.name or ""})
         payload = {"seq": seq, "cmd": "SendOicqMsg", "rsp": True, "data": data}
         await self.websocket.send(json.dumps(payload))
         logger.info(f"[Secluded] 消息已发送, seq={seq}")
